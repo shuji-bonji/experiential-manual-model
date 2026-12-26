@@ -18,8 +18,25 @@ export interface Manual {
   /** 適用範囲（この機種・この版の画面、など）。Topic / Step / Block が scopeRefs で参照する */
   scopes?: Scope[];
   topics: Topic[];
+  /**
+   * 目次のまとまり（任意。0.5.0 で追加）。Topic を見出しの付いたまとまりに分けて目次に出す。
+   * Topic の本体は topics に置いたままで、ここには id だけを書く。目次の順は tableOfContents で組み立てる
+   */
+  topicGroups?: TopicGroup[];
   assets?: Asset[];
   glossary?: Term[];
+}
+
+/**
+ * 目次のまとまり 1 つ（0.5.0 で追加）。見出しと、その下に並べる Topic の id。
+ * まとまりは 1 段だけで、まとまりの中にまとまりは置けない。1 つの Topic が入れるまとまりは 1 つまで
+ */
+export interface TopicGroup {
+  id: string;
+  /** 目次に出す見出し */
+  title: string;
+  /** このまとまりに入る Topic の id。目次にはこの順で並ぶ */
+  topicRefs: string[];
 }
 
 export interface Version {

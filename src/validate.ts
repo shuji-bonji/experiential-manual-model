@@ -2,9 +2,10 @@
  * マニュアルの検査。実行時の依存を増やさないため、形の検査も自前で書く（JSON Schema と同じ規則）。
  *
  * - errors: 形の誤り（必須項目が無い、型が違う、列挙に無い値、coords の長さ、AssetFile に path も data も無い）、
- *   参照切れ（transition.to / assetRef / scopeRefs / targetRef / startScreenRef / prerequisites の topicRef）、id の重複
+ *   参照切れ（transition.to / assetRef / scopeRefs / targetRef / startScreenRef / prerequisites の topicRef /
+ *   topicGroups の topicRefs）、id の重複、2 回まとまりに入った Topic
  * - warnings: 到達できない画面、遷移の無い画面（終端でないのに次が無い）、素材の無い参照先、使われていない素材・適用範囲、
- *   手順・困ったとき以外の Topic に置いた prerequisites
+ *   手順・困ったとき以外の Topic に置いた prerequisites、Topic の無いまとまり、まとまりがあるのにどれにも入っていない Topic
  */
 import type { Manual } from './types.js';
 
@@ -48,6 +49,7 @@ class Checker {
     screen: new Set<string>(),
     hotspot: new Set<string>(),
     block: new Set<string>(),
+    group: new Set<string>(),
   };
   usedAssets = new Set<string>();
   usedScopes = new Set<string>();
@@ -463,6 +465,35 @@ export function validateManual(input: unknown): ValidationResult {
         c.warn(p, 'description topic has no blocks');
       if (flow.screens.size > 0) flows.push(flow);
     });
+
+  // 目次のまとまり（0.5.0）。Topic の id がそろってから検査する
+  if (m.topicGroups !== undefined) {
+    /** Topic の id → 最初に書かれた場所 */
+    const grouped = new Map<string, string>();
+    c.objects(m, 'topicGroups', '', (g, p) => {
+      c.id('group', g.id, `${p}/id`);
+      c.str(g, 'title', p, true);
+      const refs = g.topicRefs;
+      if (!Array.isArray(refs) || !refs.every(isStr))
+        return c.err(`${p}/topicRefs`, 'topicRefs is required and must be an array of strings');
+      if (refs.length === 0) c.warn(`${p}/topicRefs`, 'group has no topics');
+      refs.forEach((ref, i) => {
+        const rp = `${p}/topicRefs/${i}`;
+        if (!c.ids.topic.has(ref)) return c.err(rp, `topicRef "${ref}" is not a topic id`);
+        const prev = grouped.get(ref);
+        if (prev) return c.err(rp, `topic "${ref}" is already in a group (at ${prev})`);
+        grouped.set(ref, rp);
+      });
+    });
+    if (Array.isArray(m.topicGroups) && m.topicGroups.length > 0 && Array.isArray(m.topics))
+      m.topics.forEach((t, i) => {
+        if (isObj(t) && isStr(t.id) && !grouped.has(t.id))
+          c.warn(
+            `/topics/${i}`,
+            `topic "${t.id}" is not in any group (it is listed before the first group)`,
+          );
+      });
+  }
 
   // 参照の検査
   for (const t of transitions) {

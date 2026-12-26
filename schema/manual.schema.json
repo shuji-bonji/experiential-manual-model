@@ -37,6 +37,12 @@
         "$ref": "#/$defs/topic"
       }
     },
+    "topicGroups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/topicGroup"
+      }
+    },
     "assets": {
       "type": "array",
       "items": {
@@ -51,6 +57,23 @@
     }
   },
   "$defs": {
+    "topicGroup": {
+      "type": "object",
+      "required": ["id", "title", "topicRefs"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "topicRefs": {
+          "$ref": "#/$defs/idList"
+        }
+      }
+    },
     "id": {
       "type": "string",
       "minLength": 1

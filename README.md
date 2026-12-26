@@ -8,18 +8,20 @@ A common data model for "experiential operation manuals", which let you learn ho
 
 | Content | Location |
 |---|---|
-| TypeScript types (`Manual` / `Topic` / `Step` / `Screen` / `Hotspot` / `Transition` / `Asset` / `Scope` / `Admonition` / `Term`) | `src/types.ts` |
+| TypeScript types (`Manual` / `Topic` / `TopicGroup` / `Step` / `Screen` / `Hotspot` / `Transition` / `Asset` / `Scope` / `Admonition` / `Term`) | `src/types.ts` |
 | JSON Schema (draft 2020-12) | `schema/manual.schema.json` (also readable as `@shuji-bonji/experiential-manual-model/schema/manual.schema.json`) |
 | Validation `validateManual(json)` — returns shape errors, broken references and duplicate ids in `errors`, and unreachable screens and unused assets in `warnings`. It has no runtime dependencies | `src/validate.ts` |
 | `fromLegacyJson(json)`, which reads the `JSON.json` of the 2021 work [experience_based_operation_explanation](https://github.com/shuji-bonji/experience_based_operation_explanation) | `src/legacy.ts` |
 | `numberSteps(steps)`, which builds procedure numbers (1, 1.1, …) | `src/number.ts` |
+| `tableOfContents(manual)`, which builds the table of contents (group headings and the topics under each, in display order) | `src/toc.ts` |
 | Ticket machine example | `examples/kenbaiki.manual.json` |
 
 ## Model
 
 ```mermaid
 classDiagram
-  class Manual { id; title; version; language; scopes; topics; assets; glossary }
+  class Manual { id; title; version; language; scopes; topics; topicGroups; assets; glossary }
+  class TopicGroup { id; title; topicRefs }
   class Topic { id; kind; title; summary; blocks; steps; screens; startScreenRef; prerequisites }
   class Prerequisites { conditions; personnel; references; equipment; supplies; spares; safety }
   class Step { id; text; targetRef; expected; admonitions; assetRefs; scopeRefs; next; question; answers; children }
@@ -30,6 +32,7 @@ classDiagram
   class AssetFile { path; data; mediaType; hash; width; height }
   class Scope { id; property; values; displayText }
   Manual --> Topic
+  Manual --> TopicGroup
   Manual --> Asset
   Asset --> AssetFile
   Manual --> Scope
@@ -50,13 +53,14 @@ classDiagram
 - `Screen.capture` (the URL, viewport size and time of the capture) and `Hotspot.capture` (a CSS selector) are hints for re-capturing the screens of a web application. Both are optional.
 - `Topic.prerequisites` holds what a `procedure` or `troubleshooting` topic needs before the work starts, in seven groups: `conditions` (what must be true before starting), `personnel`, `references` (documents to refer to), `equipment` (test equipment and tools), `supplies` (materials and consumables), `spares` (replacement parts) and `safety` (warnings, cautions and notes that apply to the whole task). All of them are optional. An item of `equipment`, `supplies` or `spares` is `{ name, quantity?, unit?, partNumber?, manufacturerCode?, natoStockNumber?, note? }`; `natoStockNumber` is the 13-digit NATO stock number, which may be written with hyphens (`6850-00-181-7933`).
 - `Hotspot.label` is the name only. Put the explanation in `description` and the callout number of the figure in `callout`.
+- `Manual.topicGroups` (optional) groups topics under headings in the table of contents. A group is `{ id, title, topicRefs }`: `title` is the heading and `topicRefs` lists the ids of the topics shown under it. The topics themselves stay in `topics`. Groups have one level only, and a topic can belong to at most one group. `tableOfContents` builds the display order.
 - Procedure numbers are not stored. `numberSteps` builds them at display time.
 
 ## Usage
 
 ```ts
 import { readFileSync } from 'node:fs';
-import { validateManual, fromLegacyJson, numberSteps, type Manual } from '@shuji-bonji/experiential-manual-model';
+import { validateManual, fromLegacyJson, numberSteps, tableOfContents, type Manual } from '@shuji-bonji/experiential-manual-model';
 
 const manual = JSON.parse(readFileSync('kenbaiki.manual.json', 'utf8')) as Manual;
 const result = validateManual(manual);
@@ -68,7 +72,32 @@ const { manual: converted, warnings } = fromLegacyJson(JSON.parse(readFileSync('
 
 // Procedure numbers
 for (const { number, step } of numberSteps(manual.topics[2].steps!)) console.log(number, step.text);
+
+// Table of contents (group headings and the topics under each)
+for (const { group, topics } of tableOfContents(manual)) console.log(group?.title ?? '(no heading)', topics.map((t) => t.title));
 ```
+
+### Topic groups
+
+With `topicGroups`, the table of contents shows topics under headings.
+
+```json
+"topicGroups": [
+  { "id": "grp-use", "title": "使い方", "topicRefs": ["topic-overview", "topic-buy"] },
+  { "id": "grp-maintenance", "title": "保守と困ったとき", "topicRefs": ["topic-open-door", "topic-no-ticket"] }
+]
+```
+
+`tableOfContents(manual)` returns the table of contents as an array of sections (`{ group?, topics }`) in display order.
+
+| Case | Result of `tableOfContents` | Result of `validateManual` |
+|---|---|---|
+| `topicGroups` is absent or an empty array | One section without a heading holds every topic in the order of `topics` | Nothing |
+| `topicGroups` is present | Groups follow the order of `topicGroups`, and topics follow the order of `topicRefs` | Nothing |
+| A topic is in no group | It goes into a section without a heading, placed first, in the order of `topics` | Warning |
+| A group has no topics | It is returned as a section whose `topics` is empty | Warning |
+| `topicRefs` holds a value that is not a topic id | The value is skipped | Error |
+| The same topic is listed twice (in two groups or in one) | It is placed only where it is listed first | Error |
 
 ## Mapping from the 2021 JSON
 

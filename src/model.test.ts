@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { fromLegacyJson } from './legacy.js';
 import { findStepByNumber, numberSteps } from './number.js';
+import { tableOfContents } from './toc.js';
 import type { Manual } from './types.js';
 import { assertManual, validateManual } from './validate.js';
 
@@ -227,10 +228,118 @@ describe('validateManual の検査', () => {
     expect(schemaValidate(JSON.parse(JSON.stringify(m)))).toBe(false);
   });
 
+  it('0.5.0 の項目（目次のまとまり topicGroups）を検査する', () => {
+    const base = (): Manual => structuredClone(example);
+    const paths = (issues: Array<{ path: string }>) => issues.map((i) => i.path);
+
+    // 券売機の例は 2 つのまとまりを持ち、誤りも警告も無い（先頭のテスト）。無くても通る
+    const none = base();
+    delete none.topicGroups;
+    expect(validateManual(none)).toMatchObject({ ok: true, warnings: [] });
+    expect(schemaValidate(none)).toBe(true);
+
+    // Topic の id でない参照、2 つのまとまりに入った Topic、同じまとまりに 2 回書いた Topic は誤り
+    const bad = base();
+    bad.topicGroups![0].topicRefs.push('no-such-topic', 'topic-open-door', 'topic-overview');
+    const r = validateManual(bad);
+    expect(paths(r.errors)).toEqual([
+      '/topicGroups/0/topicRefs/2',
+      '/topicGroups/0/topicRefs/4',
+      '/topicGroups/1/topicRefs/0',
+    ]);
+    expect(r.errors[0].message).toBe('topicRef "no-such-topic" is not a topic id');
+    expect(r.errors[2].message).toBe(
+      'topic "topic-open-door" is already in a group (at /topicGroups/0/topicRefs/3)',
+    );
+
+    // Topic の無いまとまりと、どのまとまりにも入らない Topic は警告
+    const loose = base();
+    loose.topicGroups![1].topicRefs = [];
+    const w = validateManual(loose);
+    expect(w.ok).toBe(true);
+    expect(paths(w.warnings)).toEqual(['/topicGroups/1/topicRefs', '/topics/2', '/topics/3']);
+    expect(schemaValidate(loose)).toBe(true);
+
+    // 空の配列は、まとまりを使っていないのと同じ（警告を出さない）
+    const empty = base();
+    empty.topicGroups = [];
+    expect(validateManual(empty)).toMatchObject({ ok: true, warnings: [] });
+
+    // 形の誤り: id・title・topicRefs が無い、id がほかの id と重なる、余分な項目
+    const shape = base() as unknown as { topicGroups: unknown[] };
+    shape.topicGroups = [
+      { id: 'g1', title: '', topicRefs: ['topic-overview'] },
+      { id: 'topic-buy', title: 'x', topicRefs: ['topic-buy'] },
+      { id: 'g3', title: 'x' },
+      'not-an-object',
+    ];
+    const s = validateManual(shape);
+    expect(paths(s.errors)).toEqual([
+      '/topicGroups/0/title',
+      '/topicGroups/1/id',
+      '/topicGroups/2/topicRefs',
+      '/topicGroups/3',
+    ]);
+    expect(schemaValidate(shape)).toBe(false);
+    const extra = base() as unknown as { topicGroups: Array<Record<string, unknown>> };
+    extra.topicGroups[0].children = [];
+    expect(schemaValidate(extra)).toBe(false);
+  });
+
   it('オブジェクトでなければ 1 つの error、assertManual は投げる', () => {
     expect(validateManual('x').errors).toHaveLength(1);
     expect(() => assertManual({})).toThrow(/Invalid manual/);
     expect(assertManual(example)).toBe(example);
+  });
+});
+
+describe('tableOfContents（目次の組み立て）', () => {
+  const shape = (m: Manual) =>
+    tableOfContents(m).map((s) => [s.group?.title ?? null, s.topics.map((t) => t.id)]);
+
+  it('まとまりの順に、その中は topicRefs の順に並べる', () => {
+    expect(shape(example)).toEqual([
+      ['使い方', ['topic-overview', 'topic-buy']],
+      ['保守と困ったとき', ['topic-open-door', 'topic-no-ticket']],
+    ]);
+    const swapped = structuredClone(example);
+    swapped.topicGroups!.reverse();
+    swapped.topicGroups![1].topicRefs.reverse();
+    expect(shape(swapped)).toEqual([
+      ['保守と困ったとき', ['topic-open-door', 'topic-no-ticket']],
+      ['使い方', ['topic-buy', 'topic-overview']],
+    ]);
+  });
+
+  it('topicGroups が無いか空なら、見出しの無い区切り 1 つに topics の順で入れる', () => {
+    const all = [[null, ['topic-overview', 'topic-buy', 'topic-open-door', 'topic-no-ticket']]];
+    const none = structuredClone(example);
+    delete none.topicGroups;
+    expect(shape(none)).toEqual(all);
+    none.topicGroups = [];
+    expect(shape(none)).toEqual(all);
+  });
+
+  it('どのまとまりにも入らない Topic は先頭に置き、Topic の無いまとまりも返す', () => {
+    const m = structuredClone(example);
+    m.topicGroups![0].topicRefs = ['topic-buy'];
+    m.topicGroups![1].topicRefs = [];
+    expect(shape(m)).toEqual([
+      [null, ['topic-overview', 'topic-open-door', 'topic-no-ticket']],
+      ['使い方', ['topic-buy']],
+      ['保守と困ったとき', []],
+    ]);
+  });
+
+  it('Topic の id でない参照と、2 回目に書かれた Topic は読み飛ばす', () => {
+    const m = structuredClone(example);
+    m.topicGroups![0].topicRefs = ['topic-overview', 'no-such-topic', 'topic-overview'];
+    m.topicGroups![1].topicRefs = ['topic-overview', 'topic-open-door', 'topic-no-ticket'];
+    expect(shape(m)).toEqual([
+      [null, ['topic-buy']],
+      ['使い方', ['topic-overview']],
+      ['保守と困ったとき', ['topic-open-door', 'topic-no-ticket']],
+    ]);
   });
 });
 

@@ -409,6 +409,18 @@
       ]
     }
   ],
+  "topicGroups": [
+    {
+      "id": "grp-use",
+      "title": "使い方",
+      "topicRefs": ["topic-overview", "topic-buy"]
+    },
+    {
+      "id": "grp-maintenance",
+      "title": "保守と困ったとき",
+      "topicRefs": ["topic-open-door", "topic-no-ticket"]
+    }
+  ],
   "glossary": [
     {
       "term": "保守モード",

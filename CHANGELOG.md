@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+Topic が 34 個あるマニュアル（Experiential Manual Editor のヘルプ）で、目次が 1 列に並び、目的の Topic を探しにくくなったので、目次に見出しを付けられるようにしました。追加だけで、0.4.0 の JSON はそのまま読めます。
+
+### 追加
+
+- `Manual.topicGroups`（任意）: 目次のまとまり。まとまり 1 つは `{ id, title, topicRefs }` で、`title` が目次の見出し、`topicRefs` がその下に並べる Topic の id です。Topic の本体は `topics` に置いたままで、`topics` の形と順は変わりません。まとまりは 1 段だけです
+- `tableOfContents(manual)`: 目次を、上から表示する順の区切り（`{ group?, topics }`）の配列で返します。どのまとまりにも入らない Topic は、見出しの無い区切りとして先頭に並びます。`topicGroups` が無ければ、見出しの無い区切り 1 つにすべての Topic が入ります
+- `validateManual`: `topicRefs` が Topic の id でないとき、同じ Topic が 2 回書かれているとき（別のまとまりでも、同じまとまりでも）、まとまりの id がほかの id と重なるときは誤りにします。Topic の無いまとまりと、まとまりがあるのにどれにも入っていない Topic は警告にします
+- JSON Schema: `topicGroups` と `topicGroup`
+- 券売機の例に 2 つのまとまり（「使い方」「保守と困ったとき」）を足し、テストを 20 件に
+
 ## 0.4.0 (2026-11-15)
 
 実在の技術マニュアルの消耗品の一覧が、品目を部品番号ではなく NATO 物品番号（NSN）で示していたので、品目に NSN の項目を足しました（s1000d-stack の notes/tm-eval-progress.md）。追加だけで、0.3.0 の JSON はそのまま読めます。
